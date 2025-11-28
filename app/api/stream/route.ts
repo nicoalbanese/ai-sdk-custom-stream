@@ -1,6 +1,10 @@
 import { tools } from "@/ai/tools";
 import { generateId, stepCountIs, streamText } from "ai";
 
+const encoder = new TextEncoder();
+const encodeChunk = (data: Record<string, unknown>) =>
+  encoder.encode(JSON.stringify(data) + "\n");
+
 export async function POST(request: Request) {
   const { prompt } = await request.json();
   const result = streamText({
@@ -12,12 +16,10 @@ export async function POST(request: Request) {
 
   const stream = new ReadableStream({
     async start(controller) {
-      let stepId;
-      const encoder = new TextEncoder();
+      const messageId = generateId();
+      let stepId: string | undefined;
 
-      controller.enqueue(
-        encoder.encode(JSON.stringify({ type: "start" }) + "\n"),
-      );
+      controller.enqueue(encodeChunk({ type: "start", messageId }));
 
       for await (const part of result.fullStream) {
         let data: Record<string, unknown> | null = null;
@@ -46,15 +48,11 @@ export async function POST(request: Request) {
         }
 
         if (data) {
-          controller.enqueue(
-            encoder.encode(JSON.stringify({ ...data, stepId }) + "\n"),
-          );
+          controller.enqueue(encodeChunk({ ...data, messageId, stepId }));
         }
       }
 
-      controller.enqueue(
-        encoder.encode(JSON.stringify({ type: "end", stepId }) + "\n"),
-      );
+      controller.enqueue(encodeChunk({ type: "end", messageId }));
 
       controller.close();
     },
